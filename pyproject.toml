@@ -1,0 +1,72 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "kilid-kinome"
+version = "0.1.0"
+description = "On-device AlphaFold Kinome context-grounding, singleton-rescue calibration, and bypass-resistance workstation"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+authors = [
+    { name = "Aslan Satary Dizaji", email = "aslansatary@gmail.com" },
+]
+keywords = [
+    "alphafold-kinome",
+    "kinome",
+    "phosphorylation",
+    "signaling-networks",
+    "single-cell",
+    "drug-resistance",
+    "scientific-provenance",
+]
+dependencies = [
+    "daftar>=1.3.1",
+    "numpy>=1.26",
+    "pydantic>=2.7",
+    "rich>=13.7",
+    "typer>=0.12",
+]
+
+[project.optional-dependencies]
+anndata = [
+    "anndata>=0.10",
+    "h5py>=3.11",
+    "scipy>=1.13",
+]
+parquet = [
+    "pyarrow>=17.0",
+]
+derman = [
+    "derman-cell>=0.1.0",
+    "httpx>=0.27",
+]
+api = [
+    "fastapi>=0.115",
+    "httpx>=0.27",
+    "uvicorn>=0.32",
+]
+ollama = [
+    "httpx>=0.27",
+]
+dev = [
+    "httpx>=0.27",
+    "pytest>=8.0",
+    "ruff>=0.8",
+]
+all = ["kilid-kinome[anndata,parquet,api]"]
+
+[project.scripts]
+kilid = "kilid.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/kilid"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "PIE", "RUF"]
+ignore = ["E501"]

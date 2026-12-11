@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>kilid — On-Device AlphaFold Kinome Context &amp; Bypass Workstation</title>
+  <style>
+    :root {
+      --bg: #0b1017;
+      --panel: #121924;
+      --panel-2: #172130;
+      --border: #243247;
+      --text: #e6eef9;
+      --muted: #8ea1bc;
+      --accent: #2dd4bf;
+      --blue: #38bdf8;
+      --green: #34d399;
+      --red: #f87171;
+      --amber: #fbbf24;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); line-height: 1.45; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 14px 22px; background: var(--panel); border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: baseline; gap: 10px; }
+    .brand h1 { margin: 0; font-size: 20px; letter-spacing: 0.03em; color: var(--accent); font-family: var(--mono); }
+    .brand span { font-size: 12px; color: var(--muted); }
+    .pills { display: flex; flex-wrap: wrap; gap: 8px; font-family: var(--mono); font-size: 11px; }
+    .pill { padding: 4px 10px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); color: var(--muted); }
+    .pill strong { color: var(--text); }
+    main { max-width: 1320px; margin: 0 auto; padding: 18px 22px 48px; }
+    .ask-bar {
+      background: linear-gradient(180deg, #131c29, #101722);
+      border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-bottom: 18px;
+    }
+    .ask-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .ask-row input[type="text"] {
+      flex: 1 1 360px; background: var(--bg); border: 1px solid var(--border);
+      color: var(--text); padding: 10px 12px; border-radius: 8px; font-size: 14px;
+    }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .chip {
+      background: var(--panel-2); color: var(--muted); border: 1px solid var(--border);
+      border-radius: 999px; padding: 4px 10px; font-size: 11px; cursor: pointer;
+    }
+    .chip:hover { color: var(--text); border-color: var(--accent); }
+    .router-note {
+      margin-top: 10px; padding: 8px 12px; border-radius: 8px;
+      background: rgba(45, 212, 191, 0.08); border: 1px solid rgba(45, 212, 191, 0.28);
+      font-size: 12px; display: none;
+    }
+    .tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+    .tab {
+      padding: 9px 15px; background: transparent; border: 1px solid transparent; border-bottom: none;
+      border-radius: 8px 8px 0 0; color: var(--muted); cursor: pointer; font-size: 13px; font-weight: 600;
+    }
+    .tab.active { background: var(--panel); border-color: var(--border); color: var(--accent); }
+    .view { display: none; }
+    .view.active { display: block; }
+    .grid-2 { display: grid; grid-template-columns: 320px 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 920px) { .grid-2 { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 15px; }
+    .card h2 { margin: 0 0 12px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+    input, select {
+      width: 100%; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 7px; padding: 7px 9px; font-size: 13px;
+    }
+    .inline-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    button.primary {
+      background: var(--accent); color: #051615; border: none; border-radius: 8px;
+      padding: 9px 15px; font-weight: 700; font-size: 13px; cursor: pointer;
+    }
+    button.secondary {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 13px; font-weight: 600; font-size: 12px; cursor: pointer;
+    }
+    button:disabled { opacity: 0.5; cursor: wait; }
+    .btn-block { width: 100%; margin-top: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 10px; }
+    th, td { padding: 8px 7px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; }
+    td.num, th.num { text-align: right; font-family: var(--mono); }
+    .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-family: var(--mono); font-weight: 600; }
+    .b-green { background: rgba(52, 211, 153, 0.16); color: var(--green); }
+    .b-amber { background: rgba(251, 191, 36, 0.16); color: var(--amber); }
+    .b-red { background: rgba(248, 113, 113, 0.16); color: var(--red); }
+    .b-blue { background: rgba(56, 189, 248, 0.16); color: var(--blue); }
+    .gauges { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; margin-bottom: 12px; }
+    .gauge { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 11px; }
+    .gauge .lbl { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    .gauge .val { font-size: 20px; font-weight: 700; font-family: var(--mono); }
+    .warn-box {
+      margin-top: 12px; padding: 10px 12px; border-radius: 8px;
+      background: rgba(251, 191, 36, 0.08); border: 1px solid rgba(251, 191, 36, 0.35);
+      font-size: 12px; color: var(--amber);
+    }
+    .svg-wrap { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px; overflow-x: auto; margin-top: 10px; }
+    .mono { font-family: var(--mono); font-size: 12px; }
+    .muted { color: var(--muted); font-size: 12px; }
+    footer { margin-top: 26px; font-size: 11px; color: var(--muted); text-align: center; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>kilid</h1>
+      <span>On-Device AlphaFold Kinome Context-Grounding, Bypass-Resistance &amp; Multi-Scale Workstation</span>
+    </div>
+    <div class="pills">
+      <div class="pill">Sites: <strong id="hdr-sites">0</strong></div>
+      <div class="pill">Tx Backend: <strong id="hdr-tx">loading...</strong></div>
+      <div class="pill">Artifacts: <strong id="hdr-artifacts">0</strong></div>
+    </div>
+  </header>
+
+  <main>
+    <section class="ask-bar">
+      <div class="ask-row">
+        <input id="ask-input" type="text" placeholder="Ask in plain language (e.g. 'Audit Palbociclib bypass on RB1_S807' or 'Calibrate PRKN_S65 for singleton rescue')..." />
+        <label style="margin:0; display:flex; align-items:center; gap:6px; white-space:nowrap;">
+          <input id="ask-ollama" type="checkbox" style="width:auto;" /> FunctionGemma/Ollama Router
+        </label>
+        <button id="ask-btn" class="primary">Ask kilid</button>
+      </div>
+      <div class="chips">
+        <button class="chip" data-q="Run multi-scale derman bridge on TFEB_S142 with Trametinib">Bridge TFEB_S142 (Trametinib)</button>
+        <button class="chip" data-q="Run multi-scale bridge on RB1_S807 with Palbociclib">Bridge RB1_S807 (Palbociclib)</button>
+        <button class="chip" data-q="Audit Palbociclib bypass resistance on RB1_S807">Audit Palbociclib Bypass</button>
+        <button class="chip" data-q="Compare target tumor vs healthy bystander signalling selectivity">Paired Context Diff</button>
+        <button class="chip" data-q="Calibrate PRKN_S65 for singleton kinase rescue">Calibrate PINK1 Singleton</button>
+      </div>
+      <div id="router-note" class="router-note"></div>
+    </section>
+
+    <nav class="tabs">
+      <button class="tab active" data-tab="bridge">1. Multi-Scale Bridge</button>
+      <button class="tab" data-tab="bypass">2. Bypass &amp; Combos</button>
+      <button class="tab" data-tab="context">3. Context Grounding</button>
+      <button class="tab" data-tab="calibrate">4. 2D Calibration</button>
+      <button class="tab" data-tab="history">5. Workspace &amp; daftar</button>
+    </nav>
+
+    <!-- TAB 1: MULTI-SCALE BRIDGE -->
+    <section id="view-bridge" class="view active">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Signalling -&gt; Transcription Bridge</h2>
+          <label>Target Phosphosite</label>
+          <select id="br-site"></select>
+          <label>Primary Inhibitor (optional)</label>
+          <select id="br-prim"></select>
+          <label>Target Cell Context</label>
+          <select id="br-target"></select>
+          <label>Healthy Bystander Context</label>
+          <select id="br-byst"></select>
+          <div class="inline-2">
+            <div><label>Top-K Regimens</label><input id="br-topk" type="number" value="8" min="1" max="16" /></div>
+            <div><label>Penalty &lambda;</label><input id="br-lam" type="number" value="1.0" step="0.1" min="0" /></div>
+          </div>
+          <button id="br-run" class="primary btn-block">Run Multi-Scale Bridge</button>
+        </div>
+        <div class="card">
+          <h2>Multi-Scale Pareto Frontier (Joint Efficacy vs. Bystander Collateral)</h2>
+          <div id="br-meta" class="muted">Run the bridge to compare upstream signalling suppression with downstream transcriptional windows.</div>
+          <div id="br-plot" class="svg-wrap"></div>
+          <div id="br-table"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: BYPASS & COMBOS -->
+    <section id="view-bypass" class="view">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Bypass Audit Config</h2>
+          <label>Phosphosite</label>
+          <select id="by-site"></select>
+          <label>Inhibitor(s) (comma-separated IDs)</label>
+          <input id="by-inhs" value="palbociclib" />
+          <label>Cell Context</label>
+          <select id="by-cell"></select>
+          <label style="display:flex; align-items:center; gap:6px;">
+            <input id="by-casc" type="checkbox" checked style="width:auto;" /> 1-Hop Upstream Cascade Propagation
+          </label>
+          <button id="by-run" class="primary btn-block">Audit Compensatory Bypass</button>
+          <button id="by-combo" class="secondary btn-block">Plan Dual-Target Combinations</button>
+        </div>
+        <div class="card">
+          <h2>Paralogue Degeneracy &amp; Escape Kinases</h2>
+          <div id="by-out" class="muted">Audit a kinase inhibitor to inspect residual Noisy-OR flux and escape kinases.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CONTEXT GROUNDING -->
+    <section id="view-context" class="view">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Single-Cell Grounding</h2>
+          <label>Phosphosite</label>
+          <select id="cx-site"></select>
+          <label>Cell Context</label>
+          <select id="cx-cell"></select>
+          <button id="cx-run" class="primary btn-block">Ground Site in Cell State</button>
+          <button id="cx-diff" class="secondary btn-block">Run Paired Tumor vs. Bystander Diff</button>
+        </div>
+        <div class="card">
+          <h2>Context-Grounded Kinome Re-Ranking</h2>
+          <div id="cx-out" class="muted">Project AlphaFold Kinome 3D probabilities onto single-cell co-expression and compartments.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: 2D CALIBRATION -->
+    <section id="view-calibrate" class="view">
+      <div class="grid-2">
+        <div class="card">
+          <h2>2D Calibration &amp; Singleton Rescue</h2>
+          <label>Phosphosite</label>
+          <select id="ca-site"></select>
+          <button id="ca-run" class="primary btn-block">Run 2D Joint Calibration</button>
+        </div>
+        <div class="card">
+          <h2>ETD@10 Trust Tier &amp; Singleton Diagnostics</h2>
+          <div id="ca-out" class="muted">Select a site (e.g., PRKN_S65 or UNANN_S112) to inspect 2D calibration and abstention diagnostics.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: HISTORY -->
+    <section id="view-history" class="view">
+      <div class="card">
+        <h2>Saved Workspace Artifacts &amp; daftar Provenance</h2>
+        <div id="hist-list" class="muted">Loading saved artifacts...</div>
+      </div>
+    </section>
+
+    <footer>
+      kilid — Research Use Only. Apache-2.0 code; AlphaFold Kinome precomputed predictions licensed CC-BY-NC via EMBL-EBI. Zero-CDN air-gapped UI.
+    </footer>
+  </main>
+
+  <script>
+    const state = { catalog: null };
+    const $ = (id) => document.getElementById(id);
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+    }
+    function activateTab(name) {
+      document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+      document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + name));
+    }
+    document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => activateTab(b.dataset.tab)));
+
+    async function api(path, body) {
+      const opts = body === undefined
+        ? { method: "GET" }
+        : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+      const res = await fetch(path, opts);
+      if (!res.ok) throw new Error((await res.text()) || ("HTTP " + res.status));
+      return res.json();
+    }
+
+    function verdictBadge(v) {
+      if (v === "CONCORDANT_MULTI_SCALE" || v === "DIRECT_CANDIDATE" || v === "LOW_BYPASS_RISK" || v === "TUMOR_SELECTIVE_DRIVER") return "b-green";
+      if (v === "SINGLETON_RESCUE" || v === "FAMILY_SHORTLIST" || v === "MODERATE_BYPASS_RISK" || v === "UPSTREAM_BYPASS_LIMITED") return "b-amber";
+      return "b-red";
+    }
+
+    function renderBridgeSvg(results) {
+      const W = 680, H = 250, pad = { l: 54, r: 24, t: 18, b: 38 };
+      const maxX = Math.max(0.45, ...results.map((r) => r.joint_collateral)) * 1.15;
+      const maxY = Math.max(0.75, ...results.map((r) => r.joint_efficacy)) * 1.1;
+      const sx = (x) => pad.l + (x / maxX) * (W - pad.l - pad.r);
+      const sy = (y) => H - pad.b - (y / maxY) * (H - pad.t - pad.b);
+
+      const pareto = results.filter((r) => r.is_pareto_optimal).sort((a, b) => a.joint_collateral - b.joint_collateral);
+      const poly = pareto.length >= 2
+        ? `<polyline fill="none" stroke="#2dd4bf" stroke-width="2" stroke-dasharray="5,4" points="${pareto.map((p) => `${sx(p.joint_collateral).toFixed(1)},${sy(p.joint_efficacy).toFixed(1)}`).join(" ")}" />`
+        : "";
+      const dots = results.map((r) => {
+        const cx = sx(r.joint_collateral).toFixed(1);
+        const cy = sy(r.joint_efficacy).toFixed(1);
+        const fill = r.multi_scale_verdict === "TOXICITY_CONFLICT" ? "#f87171" : (r.is_pareto_optimal ? "#2dd4bf" : "#38bdf8");
+        const shortLbl = r.regimen_label.replace("PF-07104091 (Tagtociclib)", "Tagto");
+        return `<g>
+          <circle cx="${cx}" cy="${cy}" r="${r.is_pareto_optimal ? 6.5 : 5}" fill="${fill}" stroke="#0b1017" stroke-width="1.5" />
+          <text x="${Number(cx) + 8}" y="${Number(cy) + 4}" fill="#e6eef9" font-size="10.5" font-family="ui-monospace, monospace">${esc(shortLbl)}</text>
+        </g>`;
+      }).join("");
+
+      return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}">
+        <line x1="${pad.l}" y1="${H - pad.b}" x2="${W - pad.r}" y2="${H - pad.b}" stroke="#334155" />
+        <line x1="${pad.l}" y1="${pad.t}" x2="${pad.l}" y2="${H - pad.b}" stroke="#334155" />
+        ${poly}${dots}
+        <text x="${(W + pad.l - pad.r) / 2}" y="${H - 8}" text-anchor="middle" fill="#8ea1bc" font-size="11">Joint Healthy-Bystander Collateral (lower is safer)</text>
+        <text x="14" y="${H / 2}" text-anchor="middle" fill="#8ea1bc" font-size="11" transform="rotate(-90 14 ${H / 2})">Joint Efficacy</text>
+      </svg>`;
+    }
+
+    function renderBridge(rep) {
+      $("br-meta").innerHTML = `<span class="badge b-blue">${esc(rep.bridge_id)}</span> `
+        + `<span class="badge b-green">${esc(rep.site_id)} (${esc(rep.objective.name)})</span> `
+        + `<span class="muted">daftar: ${esc(rep.daftar_run_id || "-")} | ${esc(rep.transcript_backend)}</span>`;
+      $("br-plot").innerHTML = renderBridgeSvg(rep.results);
+      const rows = rep.results.map((r, i) => `<tr>
+        <td class="num">${i + 1}</td>
+        <td><strong>${esc(r.regimen_label)}</strong></td>
+        <td class="num">${(r.sig_target_suppression * 100).toFixed(1)}%</td>
+        <td class="num" style="color:var(--green)">${r.tx_target_efficacy >= 0 ? "+" : ""}${r.tx_target_efficacy.toFixed(2)}</td>
+        <td class="num" style="color:var(--red)">${r.tx_bystander_toxicity.toFixed(2)}</td>
+        <td class="num">${(r.concordance_score * 100).toFixed(0)}%</td>
+        <td class="num"><strong>${r.joint_twi >= 0 ? "+" : ""}${r.joint_twi.toFixed(3)}</strong></td>
+        <td><span class="badge ${verdictBadge(r.multi_scale_verdict)}">${esc(r.multi_scale_verdict)}</span></td>
+      </tr>`).join("");
+      $("br-table").innerHTML = `<table><thead><tr>
+        <th class="num">#</th><th>Regimen</th><th class="num">SigSup</th><th class="num">TxEff</th><th class="num">TxTox</th><th class="num">Conc</th><th class="num">JointTWI</th><th>Verdict</th>
+      </tr></thead><tbody>${rows}</tbody></table>`;
+    }
+
+    function renderBypass(rep) {
+      if (rep.combo_id) {
+        const rows = rep.candidates.slice(0, 10).map((c, i) => `<tr>
+          <td class="num">${i + 1}</td>
+          <td><strong>${esc(c.regimen_label)}</strong></td>
+          <td class="num" style="color:var(--green)">${(c.target_suppression * 100).toFixed(1)}%</td>
+          <td class="num" style="color:var(--red)">${(c.bystander_collateral * 100).toFixed(1)}%</td>
+          <td class="num">${(c.combination_gain * 100) >= 0 ? "+" : ""}${(c.combination_gain * 100).toFixed(1)}%</td>
+          <td class="num"><strong>${c.signalling_twi >= 0 ? "+" : ""}${c.signalling_twi.toFixed(3)}</strong></td>
+          <td class="num">${c.n_escape_kinases}</td>
+        </tr>`).join("");
+        $("by-out").innerHTML = `
+          <div><span class="badge b-blue">${esc(rep.combo_id)}</span> <span class="muted">${esc(rep.site_id)} | daftar: ${esc(rep.daftar_run_id || "-")}</span></div>
+          <table><thead><tr><th class="num">#</th><th>Regimen</th><th class="num">TgtSup</th><th class="num">BystCol</th><th class="num">Gain</th><th class="num">SigTWI</th><th class="num">Esc</th></tr></thead><tbody>${rows}</tbody></table>`;
+        return;
+      }
+      const escRows = (rep.escape_kinases || []).map((e) => `<tr>
+        <td><strong>${esc(e.kinase_gene)}</strong></td>
+        <td>${esc(e.kinase_family)}</td>
+        <td class="num">${e.baseline_feasibility.toFixed(3)}</td>
+        <td class="num" style="color:var(--red)"><strong>${e.post_inhibition_feasibility.toFixed(3)}</strong></td>
+        <td class="num">${(e.effective_inhibition * 100).toFixed(0)}%</td>
+        <td class="num">+${e.marginal_rescue_flux.toFixed(3)}</td>
+        <td>${e.is_cross_family ? '<span class="badge b-amber">CROSS-FAM</span>' : "same"}</td>
+      </tr>`).join("");
+      const warns = (rep.warnings || []).length
+        ? `<div class="warn-box"><ul>${rep.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : "";
+      $("by-out").innerHTML = `
+        <div style="margin-bottom:10px;">
+          <span class="badge ${verdictBadge(rep.bypass_risk)}">${esc(rep.bypass_risk)}</span>
+          <span class="badge b-blue">${esc(rep.bypass_id)}</span>
+          <span class="muted">daftar: ${esc(rep.daftar_run_id || "-")}</span>
+        </div>
+        <div class="gauges">
+          <div class="gauge"><div class="lbl">Baseline Flux</div><div class="val">${rep.baseline_flux.toFixed(3)}</div></div>
+          <div class="gauge"><div class="lbl">Post-Inhibition Flux</div><div class="val" style="color:var(--amber)">${rep.post_inhibition_flux.toFixed(3)}</div></div>
+          <div class="gauge"><div class="lbl">Flux Suppressed</div><div class="val" style="color:var(--green)">${(rep.suppression_fraction * 100).toFixed(1)}%</div></div>
+          <div class="gauge"><div class="lbl">Escape Kinases</div><div class="val" style="color:var(--red)">${(rep.escape_kinases || []).length}</div></div>
+        </div>
+        ${escRows ? `<table><thead><tr><th>Kinase</th><th>Family</th><th class="num">Base F</th><th class="num">Post F</th><th class="num">Inhib</th><th class="num">Rescue</th><th>Class</th></tr></thead><tbody>${escRows}</tbody></table>` : '<div class="muted">No active escape kinases above threshold.</div>'}
+        ${warns}`;
+    }
+
+    function renderContext(rep) {
+      if (rep.diff_id) {
+        const rows = rep.edges.slice(0, 14).map((e, i) => `<tr>
+          <td class="num">${i + 1}</td>
+          <td><strong>${esc(e.kinase_gene)} -&gt; ${esc(e.site_id)}</strong></td>
+          <td class="num">${e.raw_afk_probability.toFixed(3)}</td>
+          <td class="num" style="color:var(--green)">${e.target_feasibility.toFixed(3)}</td>
+          <td class="num" style="color:var(--red)">${e.bystander_feasibility.toFixed(3)}</td>
+          <td class="num"><strong>${e.selectivity_delta >= 0 ? "+" : ""}${e.selectivity_delta.toFixed(3)}</strong></td>
+          <td><span class="badge ${verdictBadge(e.clinical_role)}">${esc(e.clinical_role)}</span></td>
+        </tr>`).join("");
+        $("cx-out").innerHTML = `
+          <div><span class="badge b-blue">${esc(rep.diff_id)}</span> <span class="badge b-green">${rep.n_tumor_selective} Tumor-Selective</span> <span class="badge b-amber">${rep.n_shared_risk} Shared</span> <span class="muted">daftar: ${esc(rep.daftar_run_id || "-")}</span></div>
+          <table><thead><tr><th class="num">#</th><th>Edge</th><th class="num">AFK P</th><th class="num">Tgt F</th><th class="num">Byst F</th><th class="num">Delta</th><th>Role</th></tr></thead><tbody>${rows}</tbody></table>`;
+        return;
+      }
+      const rows = rep.edges.map((e) => `<tr>
+        <td class="num">${e.grounded_rank}</td>
+        <td class="num">${e.raw_rank}</td>
+        <td><strong>${esc(e.kinase_gene)}</strong></td>
+        <td class="num">${e.raw_afk_probability.toFixed(3)}</td>
+        <td class="num">${e.expression_factor.toFixed(3)}</td>
+        <td class="num">${e.compartment_factor.toFixed(2)}</td>
+        <td class="num" style="color:var(--accent)"><strong>${e.feasibility_score.toFixed(3)}</strong></td>
+        <td>${esc(e.status)}</td>
+      </tr>`).join("");
+      $("cx-out").innerHTML = `
+        <div><span class="badge b-blue">${esc(rep.grounding_id)}</span> <span class="badge b-green">Top: ${esc(rep.grounded_top_kinase)}</span> <span class="muted">Active=${rep.active_kinase_count} | N_eff=${rep.grounded_n_eff.toFixed(2)} | daftar: ${esc(rep.daftar_run_id || "-")}</span></div>
+        <table><thead><tr><th class="num">Grd</th><th class="num">Raw</th><th>Kinase</th><th class="num">AFK P</th><th class="num">Expr</th><th class="num">Comp</th><th class="num">Feas</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>`;
+    }
+
+    function renderCalibration(rep) {
+      const rows = (rep.top_candidates || []).map((c) => `<tr>
+        <td class="num">${c.rank}</td>
+        <td><strong>${esc(c.kinase_gene)}</strong></td>
+        <td>${esc(c.kinase_family)}</td>
+        <td class="num">${c.probability.toFixed(4)}</td>
+        <td class="muted">${esc((c.compartments || []).join(", "))}</td>
+      </tr>`).join("");
+      const warns = (rep.warnings || []).length
+        ? `<div class="warn-box"><ul>${rep.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : "";
+      $("ca-out").innerHTML = `
+        <div style="margin-bottom:10px;">
+          <span class="badge ${verdictBadge(rep.verdict)}">${esc(rep.verdict)}</span>
+          <span class="badge b-blue">${esc(rep.trust_tier)}</span>
+          <span class="muted">${esc(rep.calibration_id)} | daftar: ${esc(rep.daftar_run_id || "-")}</span>
+        </div>
+        <div class="gauges">
+          <div class="gauge"><div class="lbl">ETD@10</div><div class="val">${rep.etd_at_10.toFixed(2)}</div></div>
+          <div class="gauge"><div class="lbl">Top Kinase P1</div><div class="val" style="color:var(--accent)">${rep.top_probability.toFixed(3)}</div><div class="muted">${esc(rep.top_kinase)}</div></div>
+          <div class="gauge"><div class="lbl">Bg Enrichment</div><div class="val">${rep.enrichment_vs_background.toFixed(1)}x</div></div>
+          <div class="gauge"><div class="lbl">Effective N_eff</div><div class="val">${rep.effective_kinase_count.toFixed(2)}</div></div>
+        </div>
+        <p class="muted">${esc(rep.rationale)}</p>
+        <table><thead><tr><th class="num">Rank</th><th>Kinase</th><th>Family</th><th class="num">AFK P</th><th>Compartments</th></tr></thead><tbody>${rows}</tbody></table>
+        ${warns}`;
+    }
+
+    function renderHistory(artifacts) {
+      if (!artifacts.length) {
+        $("hist-list").innerHTML = '<div class="muted">No saved artifacts yet.</div>';
+        return;
+      }
+      const rows = artifacts.map((a) => `<tr>
+        <td><span class="badge b-blue">${esc(a.kind)}</span></td>
+        <td class="mono"><a href="#" data-kind="${esc(a.kind)}" data-id="${esc(a.artifact_id)}" style="color:var(--accent); text-decoration:none;">${esc(a.artifact_id)}</a></td>
+        <td>${esc(a.label)}</td>
+        <td class="mono muted">${esc(a.daftar_run_id || "-")}</td>
+        <td class="mono muted">${esc((a.created_utc || "").slice(0, 19).replace("T", " "))}</td>
+      </tr>`).join("");
+      $("hist-list").innerHTML = `<table><thead><tr><th>Kind</th><th>Artifact ID</th><th>Summary</th><th>daftar</th><th>UTC</th></tr></thead><tbody>${rows}</tbody></table>`;
+      $("hist-list").querySelectorAll("a[data-id]").forEach((el) => {
+        el.addEventListener("click", async (ev) => {
+          ev.preventDefault();
+          const kind = el.dataset.kind, id = el.dataset.id;
+          const data = await api(`/api/artifacts/${kind}/${id}`);
+          if (kind === "bridges") { renderBridge(data); activateTab("bridge"); }
+          else if (kind === "bypass") { renderBypass(data); activateTab("bypass"); }
+          else if (kind === "groundings") { renderContext(data); activateTab("context"); }
+          else if (kind === "calibrations") { renderCalibration(data); activateTab("calibrate"); }
+        });
+      });
+    }
+
+    async function refreshCatalog() {
+      const [h, cat] = await Promise.all([api("/api/health"), api("/api/catalog")]);
+      state.catalog = cat;
+      $("hdr-sites").textContent = String(h.store.n_sites);
+      $("hdr-tx").textContent = h.transcript_backend;
+      $("hdr-artifacts").textContent = String(cat.artifacts.length);
+      $("ask-ollama").checked = Boolean(h.router_default_ollama);
+
+      const siteOpts = cat.sites.map((s) => `<option value="${esc(s.site_id)}">${esc(s.site_id)} (${esc(s.trust_tier)}, top=${esc(s.top_kinase)})</option>`).join("");
+      ["br-site", "by-site", "cx-site", "ca-site"].forEach((id) => {
+        if (!$(id).options.length) $(id).innerHTML = siteOpts;
+      });
+      $("br-site").value = "TFEB_S142";
+      $("by-site").value = "RB1_S807";
+      $("cx-site").value = "TFEB_S142";
+      $("ca-site").value = "PRKN_S65";
+
+      const presetOpts = cat.presets.map((p) => `<option value="${esc(p.key)}">${esc(p.cell_type)} (${esc(p.role)})</option>`).join("");
+      ["br-target", "br-byst", "by-cell", "cx-cell"].forEach((id) => {
+        if (!$(id).options.length) $(id).innerHTML = presetOpts;
+      });
+      $("br-byst").value = "healthy_bystander_epithelium";
+
+      const inhOpts = '<option value="">(All single &amp; pairwise combinations)</option>'
+        + cat.inhibitors.map((i) => `<option value="${esc(i.inhibitor_id)}">${esc(i.name)} — ${esc(i.mechanism_class)}</option>`).join("");
+      if (!$("br-prim").options.length) {
+        $("br-prim").innerHTML = inhOpts;
+        $("br-prim").value = "trametinib";
+      }
+      renderHistory(cat.artifacts);
+    }
+
+    async function withBusy(btn, fn) {
+      btn.disabled = true;
+      try { await fn(); await refreshCatalog(); }
+      catch (err) { alert("Error: " + err.message); }
+      finally { btn.disabled = false; }
+    }
+
+    $("br-run").addEventListener("click", () => withBusy($("br-run"), async () => {
+      const rep = await api("/api/bridge", {
+        site_id: $("br-site").value,
+        primary: $("br-prim").value || null,
+        target_preset: $("br-target").value,
+        bystander_preset: $("br-byst").value,
+        top_k: Number($("br-topk").value),
+        penalty_weight: Number($("br-lam").value),
+      });
+      renderBridge(rep);
+    }));
+
+    $("by-run").addEventListener("click", () => withBusy($("by-run"), async () => {
+      const inhs = $("by-inhs").value.split(",").map((x) => x.trim()).filter(Boolean);
+      const rep = await api("/api/audit-bypass", {
+        site_id: $("by-site").value,
+        inhibitors: inhs,
+        preset: $("by-cell").value,
+        cascade: $("by-casc").checked,
+      });
+      renderBypass(rep);
+    }));
+
+    $("by-combo").addEventListener("click", () => withBusy($("by-combo"), async () => {
+      const firstInh = $("by-inhs").value.split(",").map((x) => x.trim()).filter(Boolean)[0] || null;
+      const rep = await api("/api/plan-combo", {
+        site_id: $("by-site").value,
+        primary: firstInh,
+        cascade: $("by-casc").checked,
+      });
+      renderBypass(rep);
+    }));
+
+    $("cx-run").addEventListener("click", () => withBusy($("cx-run"), async () => {
+      const rep = await api("/api/ground", { site_id: $("cx-site").value, preset: $("cx-cell").value });
+      renderContext(rep);
+    }));
+
+    $("cx-diff").addEventListener("click", () => withBusy($("cx-diff"), async () => {
+      const rep = await api("/api/diff-context", {});
+      renderContext(rep);
+    }));
+
+    $("ca-run").addEventListener("click", () => withBusy($("ca-run"), async () => {
+      const rep = await api("/api/calibrate", { site_id: $("ca-site").value });
+      renderCalibration(rep);
+    }));
+
+    async function runAsk(queryText) {
+      const q = (queryText || $("ask-input").value).trim();
+      if (!q) return;
+      $("ask-input").value = q;
+      await withBusy($("ask-btn"), async () => {
+        const res = await api("/api/ask", { query: q, use_ollama_router: $("ask-ollama").checked });
+        const note = $("router-note");
+        note.style.display = "block";
+        note.innerHTML = `<strong>Router (${esc(res.decision.router_backend)}):</strong> ${esc(res.decision.explanation)}<br/>`
+          + `<strong>Result:</strong> ${esc(res.summary)} <span class="mono muted">[${esc(res.artifact_id)} | daftar: ${esc(res.daftar_run_id || "-")}]</span>`;
+        if (res.artifact_type === "bridge") { renderBridge(res.result); activateTab("bridge"); }
+        else if (res.artifact_type === "bypass") { renderBypass(res.result); activateTab("bypass"); }
+        else if (res.artifact_type === "grounding" || res.artifact_type === "diff") { renderContext(res.result); activateTab("context"); }
+        else if (res.artifact_type === "calibration") { renderCalibration(res.result); activateTab("calibrate"); }
+      });
+    }
+    $("ask-btn").addEventListener("click", () => runAsk());
+    $("ask-input").addEventListener("keydown", (e) => { if (e.key === "Enter") runAsk(); });
+    document.querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => runAsk(c.dataset.q)));
+
+    refreshCatalog();
+  </script>
+</body>
+</html>
