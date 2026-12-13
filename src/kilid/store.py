@@ -8,6 +8,10 @@ from pathlib import Path
 
 import daftar
 
+from kilid.aliases import (
+    canonicalize_kinase_symbol,
+    normalize_site_topology,
+)
 from kilid.calibration import classify_trust_tier
 from kilid.schema import (
     KinasePrediction,
@@ -188,12 +192,14 @@ class KinomeStore:
                     background_median_prob REAL NOT NULL,
                     plddt REAL,
                     compartments_json TEXT NOT NULL,
+                    site_topology TEXT NOT NULL DEFAULT 'unknown',
                     pathway TEXT NOT NULL,
                     source TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS predictions (
                     site_id TEXT NOT NULL,
                     kinase_gene TEXT NOT NULL,
+                    raw_kinase_name TEXT NOT NULL DEFAULT '',
                     kinase_uniprot TEXT NOT NULL,
                     kinase_family TEXT NOT NULL,
                     probability REAL NOT NULL,
@@ -206,6 +212,19 @@ class KinomeStore:
                 CREATE INDEX IF NOT EXISTS idx_preds_kinase ON predictions(kinase_gene);
                 """
             )
+            # Idempotent migration for pre-v0.1.1 SQLite workspaces
+            site_cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(sites)").fetchall()}
+            if "site_topology" not in site_cols:
+                conn.execute(
+                    "ALTER TABLE sites ADD COLUMN site_topology TEXT NOT NULL DEFAULT 'unknown'"
+                )
+            pred_cols = {
+                str(r["name"]) for r in conn.execute("PRAGMA table_info(predictions)").fetchall()
+            }
+            if "raw_kinase_name" not in pred_cols:
+                conn.execute(
+                    "ALTER TABLE predictions ADD COLUMN raw_kinase_name TEXT NOT NULL DEFAULT ''"
+                )
 
     def upsert_sites(self, sites: list[PhosphoSiteRecord], source_label: str = "direct") -> int:
         """Idempotently upsert PhosphoSiteRecords and log provenance in daftar."""
@@ -223,8 +242,8 @@ class KinomeStore:
                         INSERT OR REPLACE INTO sites (
                             site_id, substrate_gene, substrate_uniprot, residue, position,
                             species, etd_at_10, background_median_prob, plddt,
-                            compartments_json, pathway, source
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            compartments_json, site_topology, pathway, source
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             sid,
@@ -237,6 +256,7 @@ class KinomeStore:
                             float(site.background_median_prob),
                             site.plddt,
                             json.dumps(site.compartments),
+                            normalize_site_topology(site.site_topology),
                             site.pathway,
                             site.source,
                         ),
@@ -246,23 +266,31 @@ class KinomeStore:
                         site.candidates,
                         key=lambda c: (-c.probability, c.rank, c.kinase_gene),
                     )
-                    for idx, cand in enumerate(ordered, start=1):
+                    seen_kinases: set[str] = set()
+                    rank_idx = 0
+                    for cand in ordered:
+                        k_gene = normalize_symbol(cand.kinase_gene)
+                        if k_gene in seen_kinases:
+                            continue
+                        seen_kinases.add(k_gene)
+                        rank_idx += 1
                         conn.execute(
                             """
                             INSERT INTO predictions (
-                                site_id, kinase_gene, kinase_uniprot, kinase_family,
-                                probability, rank, compartments_json
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                                site_id, kinase_gene, raw_kinase_name, kinase_uniprot,
+                                kinase_family, probability, rank, compartments_json
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                             """,
                             (
                                 sid,
-                                normalize_symbol(cand.kinase_gene),
+                                k_gene,
+                                cand.raw_kinase_name.strip(),
                                 cand.kinase_uniprot.strip().upper(),
                                 cand.kinase_family,
                                 float(cand.probability),
-                                idx,
+                                rank_idx,
                                 json.dumps(cand.compartments),
-                            ),
+                            ),                    
                         )
             run.log_result("n_sites_upserted", len(sites))
         return len(sites)
@@ -270,18 +298,41 @@ class KinomeStore:
     def load_demo_panel(self) -> int:
         return self.upsert_sites(build_demo_human_sites(), source_label="curated_demo_human")
 
-    def ingest_file(self, path: Path) -> int:
-        """Ingest local AFK predictions from CSV, TSV, JSONL, or Parquet into SQLite."""
+    def ingest_file(
+        self,
+        path: Path,
+        alias_map: dict[str, str] | None = None,
+    ) -> int:
+        """Ingest local AFK predictions from CSV, TSV, JSONL, or Parquet into SQLite.
+
+        Automatically canonicalizes known EMBL-EBI human legacy HGNC prev_symbols
+        (ADRBK1->GRK2, ADRBK2->GRK3, PAK7->PAK5, PRPF4B->PRP4K, ADCK3->COQ8A,
+        ADCK4->COQ8B, GSG2->HASPIN, ICK->CILK1) and optional custom alias/accession maps.
+        """
         if not path.exists():
             raise FileNotFoundError(f"AFK file not found: {path}")
 
         suffix = path.suffix.lower()
         if suffix == ".jsonl":
-            sites = [
-                PhosphoSiteRecord.model_validate_json(line)
-                for line in path.read_text(encoding="utf-8").splitlines()
-                if line.strip()
-            ]
+            sites: list[PhosphoSiteRecord] = []
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                rec = PhosphoSiteRecord.model_validate_json(line)
+                norm_cands: list[KinasePrediction] = []
+                for c in rec.candidates:
+                    canon = canonicalize_kinase_symbol(
+                        c.kinase_gene,
+                        uniprot_accession=c.kinase_uniprot,
+                        custom_aliases=alias_map,
+                    )
+                    raw_name = c.raw_kinase_name or (
+                        c.kinase_gene if canon != normalize_symbol(c.kinase_gene) else ""
+                    )
+                    norm_cands.append(
+                        c.model_copy(update={"kinase_gene": canon, "raw_kinase_name": raw_name})
+                    )
+                sites.append(rec.model_copy(update={"candidates": norm_cands}))
             return self.upsert_sites(sites, source_label=path.name)
 
         if suffix == ".parquet":
@@ -297,7 +348,9 @@ class KinomeStore:
             with path.open("r", encoding="utf-8", newline="") as f:
                 rows = list(csv.DictReader(f, delimiter=delim))
         else:
-            raise ValueError(f"Unsupported AFK file format: {suffix} (use .csv, .tsv, .jsonl, .parquet)")
+            raise ValueError(
+                f"Unsupported AFK file format: {suffix} (use .csv, .tsv, .jsonl, .parquet)"
+            )
 
         grouped: dict[str, dict[str, object]] = {}
         cands_by_site: dict[str, list[KinasePrediction]] = defaultdict(list)
@@ -313,10 +366,21 @@ class KinomeStore:
                 raw_comps = str(row.get("substrate_compartments") or row.get("compartments") or "")
                 comps = [c.strip() for c in raw_comps.split(";") if c.strip()]
                 raw_plddt = row.get("plddt")
+                raw_topo = str(
+                    row.get("site_topology")
+                    or row.get("topology")
+                    or row.get("topological_domain")
+                    or ""
+                )
                 grouped[sid] = {
                     "site_id": sid,
                     "substrate_gene": sub_gene or sid.split("_")[0],
-                    "substrate_uniprot": str(row.get("substrate_uniprot") or ""),
+                    "substrate_uniprot": str(
+                        row.get("substrate_uniprot")
+                        or row.get("substrate_accession")
+                        or row.get("uniprot_id")
+                        or ""
+                    ),
                     "residue": residue if residue in ("S", "T", "Y") else "S",
                     "position": position,
                     "species": Species(str(row.get("species") or Species.HUMAN.value).lower()),
@@ -324,17 +388,31 @@ class KinomeStore:
                     "background_median_prob": float(row.get("background_median_prob") or 0.008),
                     "plddt": float(raw_plddt) if raw_plddt not in (None, "") else None,
                     "compartments": comps,
+                    "site_topology": normalize_site_topology(raw_topo),
                     "pathway": str(row.get("pathway") or "unannotated"),
                     "source": path.name,
                 }
-            k_gene = normalize_symbol(str(row.get("kinase_gene") or row.get("kinase") or ""))
-            if k_gene:
+            raw_k = str(
+                row.get("kinase_gene") or row.get("kinase_name") or row.get("kinase") or ""
+            ).strip()
+            k_uniprot = str(
+                row.get("kinase_uniprot") or row.get("kinase_accession") or ""
+            ).strip().upper()
+            if raw_k or k_uniprot:
+                k_gene = canonicalize_kinase_symbol(
+                    raw_k,
+                    uniprot_accession=k_uniprot,
+                    custom_aliases=alias_map,
+                )
+                if not k_gene:
+                    continue
                 k_comps_raw = str(row.get("kinase_compartments") or "")
                 k_comps = [c.strip() for c in k_comps_raw.split(";") if c.strip()]
                 cands_by_site[sid].append(
                     KinasePrediction(
                         kinase_gene=k_gene,
-                        kinase_uniprot=str(row.get("kinase_uniprot") or ""),
+                        raw_kinase_name=raw_k if normalize_symbol(raw_k) != k_gene else "",
+                        kinase_uniprot=k_uniprot,
                         kinase_family=str(row.get("kinase_family") or "unknown"),
                         probability=float(row.get("probability") or row.get("prob") or 0.0),
                         rank=int(row.get("rank") or 1),
@@ -361,6 +439,7 @@ class KinomeStore:
         cands = [
             KinasePrediction(
                 kinase_gene=str(r["kinase_gene"]),
+                raw_kinase_name=str(dict(r).get("raw_kinase_name", "")),
                 kinase_uniprot=str(r["kinase_uniprot"]),
                 kinase_family=str(r["kinase_family"]),
                 probability=float(r["probability"]),
@@ -369,6 +448,7 @@ class KinomeStore:
             )
             for r in pred_rows
         ]
+        raw_topo = str(dict(row).get("site_topology", "unknown"))
         return PhosphoSiteRecord(
             site_id=str(row["site_id"]),
             substrate_gene=str(row["substrate_gene"]),
@@ -380,6 +460,7 @@ class KinomeStore:
             background_median_prob=float(row["background_median_prob"]),
             plddt=float(row["plddt"]) if row["plddt"] is not None else None,
             compartments=json.loads(str(row["compartments_json"])),
+            site_topology=normalize_site_topology(raw_topo),
             pathway=str(row["pathway"]),
             source=str(row["source"]),
             candidates=cands,

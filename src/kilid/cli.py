@@ -9,6 +9,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from kilid.afdb_client import fetch_afdb_metadata
+from kilid.aliases import load_alias_map
 from kilid.bridge import (
     MultiScaleBridge,
     export_derman_compound_library,
@@ -61,11 +62,19 @@ def init_demo(
 @app.command()
 def ingest_afk(
     file_path: Annotated[Path, typer.Argument(help="Local AFK .csv, .tsv, .jsonl, or .parquet file")],
+    alias_map_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--alias-map",
+            help="Optional CSV/TSV/JSON alias or UniProt-accession -> gene_primary table (e.g. mouse KinBase names)",
+        ),
+    ] = None,
     workspace: Annotated[Path, typer.Option("--workspace", "-w")] = DEFAULT_WORKSPACE,
 ) -> None:
     """Ingest a local AlphaFold Kinome table into the SQLite workspace store."""
     store = KinomeStore(workspace_dir=workspace)
-    n = store.ingest_file(file_path)
+    custom_aliases = load_alias_map(alias_map_file) if alias_map_file else None
+    n = store.ingest_file(file_path, alias_map=custom_aliases)
     console.print(f"[green]Ingested {n} phosphosites[/green] from [cyan]{file_path}[/cyan].")
 
 
@@ -226,9 +235,13 @@ def ground(
     h5ad_path: Annotated[Path | None, typer.Option("--h5ad")] = None,
     cell_type_col: Annotated[str, typer.Option("--cell-type-col")] = "cell_type",
     group: Annotated[str | None, typer.Option("--group")] = None,
+    alias_map_file: Annotated[
+        Path | None,
+        typer.Option("--alias-map", help="Optional CSV/TSV/JSON alias -> gene_primary override map"),
+    ] = None,
     workspace: Annotated[Path, typer.Option("--workspace", "-w")] = DEFAULT_WORKSPACE,
 ) -> None:
-    """Re-rank a phosphosite's AFK kinases using local scRNA-seq co-expression & compartments."""
+    """Re-rank a phosphosite's AFK kinases using local scRNA-seq co-expression, compartments & topology."""
     store = KinomeStore(workspace_dir=workspace)
     if store.summary().n_sites == 0:
         store.load_demo_panel()
@@ -238,7 +251,10 @@ def ground(
         raise typer.Exit(code=2)
 
     cell = _resolve_context(preset, context_file, h5ad_path, cell_type_col, group, role="target")
-    rep = ground_site_in_context(site=site, cell=cell, workspace_dir=workspace, save=True)
+    custom_aliases = load_alias_map(alias_map_file) if alias_map_file else None
+    rep = ground_site_in_context(
+        site=site, cell=cell, workspace_dir=workspace, alias_map=custom_aliases, save=True
+    )
 
     console.print(
         Panel(

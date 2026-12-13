@@ -8,6 +8,13 @@ from typing import Any, Literal
 import daftar
 import numpy as np
 
+from kilid.aliases import (
+    EXTRACELLULAR_COMPARTMENT_TAGS,
+    EXTRACELLULAR_KINASES,
+    canonicalize_kinase_symbol,
+    lookup_expression_with_aliases,
+    normalize_site_topology,
+)
 from kilid.calibration import calibrate_site, compute_top_k_entropy
 from kilid.schema import (
     CalibrationVerdict,
@@ -17,6 +24,7 @@ from kilid.schema import (
     PairedGroundingReport,
     PhosphoSiteRecord,
     SiteGroundingReport,
+    SiteTopology,
 )
 from kilid.store import normalize_symbol
 
@@ -315,6 +323,30 @@ def _compartment_gate(
     return round(0.75 + 0.25 * overlap_frac, 4), shared
 
 
+def _topology_gate(
+    site_topology: SiteTopology,
+    kinase_gene: str,
+    kinase_compartments: list[str],
+) -> tuple[bool, float]:
+    """Enforce residue-level membrane/domain accessibility (e.g. extracellular vs. cytosolic kinases).
+
+    Returns (is_accessible, multiplier). Intracellular kinases cannot phosphorylate
+    extracellular, secretory-lumen, or buried transmembrane residues even when both
+    proteins share a broad 'plasma_membrane' compartment annotation.
+    """
+    topo = normalize_site_topology(site_topology)
+    if topo in ("unknown", "cytoplasmic", "nuclear", "mitochondrial"):
+        return True, 1.0
+    if topo == "transmembrane":
+        return False, 0.0
+    # topo in ("extracellular", "lumenal")
+    k_norm = normalize_symbol(kinase_gene)
+    k_comps = {c.strip().lower() for c in kinase_compartments if c.strip()}
+    if k_norm in EXTRACELLULAR_KINASES or bool(k_comps & EXTRACELLULAR_COMPARTMENT_TAGS):
+        return True, 1.0
+    return False, 0.0
+
+
 def ground_site_in_context(
     site: PhosphoSiteRecord,
     cell: CellContextProfile,
@@ -323,31 +355,58 @@ def ground_site_in_context(
     min_expr_threshold: float = 0.20,
     active_feasibility_threshold: float = 0.12,
     mismatch_penalty: float = 0.15,
+    alias_map: dict[str, str] | None = None,
     save: bool = True,
 ) -> SiteGroundingReport:
-    """Re-rank a phosphosite's AFK kinases using scRNA-seq co-expression & compartment overlap."""
+    """Re-rank a phosphosite's AFK kinases using scRNA-seq co-expression, compartments & topology."""
     cal = calibrate_site(site=site, workspace_dir=None, save=False)
     ordered_raw = sorted(site.candidates, key=lambda c: (c.rank, -c.probability, c.kinase_gene))
-    raw_top = ordered_raw[0].kinase_gene if ordered_raw else "NONE"
+    raw_top = (
+        canonicalize_kinase_symbol(
+            ordered_raw[0].kinase_gene,
+            uniprot_accession=ordered_raw[0].kinase_uniprot,
+            custom_aliases=alias_map,
+        )
+        if ordered_raw
+        else "NONE"
+    )
 
+    site_topo = normalize_site_topology(site.site_topology)
     sub_gene = normalize_symbol(site.substrate_gene)
-    sub_expr = float(cell.expression.get(sub_gene, 0.0))
-    sub_det = float(cell.detection_fraction.get(sub_gene, 1.0 if sub_expr > 0.0 else 0.0))
+    sub_expr, sub_det, _ = lookup_expression_with_aliases(
+        sub_gene,
+        cell.expression,
+        cell.detection_fraction,
+        uniprot_accession=site.substrate_uniprot,
+        custom_aliases=alias_map,
+    )
     sub_gate = _expression_gate(sub_expr, sub_det, half_sat=half_sat)
 
     scored: list[tuple[float, dict[str, Any]]] = []
     for cand in ordered_raw:
-        k_gene = normalize_symbol(cand.kinase_gene)
-        k_expr = float(cell.expression.get(k_gene, 0.0))
-        k_det = float(cell.detection_fraction.get(k_gene, 1.0 if k_expr > 0.0 else 0.0))
+        k_gene = canonicalize_kinase_symbol(
+            cand.kinase_gene,
+            uniprot_accession=cand.kinase_uniprot,
+            custom_aliases=alias_map,
+        )
+        k_expr, k_det, _ = lookup_expression_with_aliases(
+            k_gene,
+            cell.expression,
+            cell.detection_fraction,
+            uniprot_accession=cand.kinase_uniprot,
+            custom_aliases=alias_map,
+        )
         k_gate = _expression_gate(k_expr, k_det, half_sat=half_sat)
         expr_factor = math.sqrt(k_gate * sub_gate)
         comp_factor, shared = _compartment_gate(
             site.compartments, cand.compartments, mismatch_penalty=mismatch_penalty
         )
-        feas = float(cand.probability) * expr_factor * comp_factor
+        topo_ok, topo_factor = _topology_gate(site_topo, k_gene, cand.compartments)
+        feas = float(cand.probability) * expr_factor * comp_factor * topo_factor
 
-        if sub_expr < min_expr_threshold:
+        if not topo_ok:
+            status = "TOPOLOGY_INACCESSIBLE"
+        elif sub_expr < min_expr_threshold:
             status = "SUBSTRATE_UNEXPRESSED"
         elif k_expr < min_expr_threshold:
             status = "KINASE_UNEXPRESSED"
@@ -373,6 +432,7 @@ def ground_site_in_context(
                     "expression_factor": round(expr_factor, 4),
                     "compartment_factor": round(comp_factor, 4),
                     "shared_compartments": shared,
+                    "topology_accessible": topo_ok,
                     "feasibility_score": round(feas, 4),
                     "status": status,
                 },
@@ -403,6 +463,12 @@ def ground_site_in_context(
         warnings.append(
             f"Substrate {sub_gene} is effectively unexpressed in {cell.cell_type} (expr={sub_expr:.2f})."
         )
+    topo_blocked = [e.kinase_gene for e in edges if e.status == "TOPOLOGY_INACCESSIBLE"]
+    if topo_blocked:
+        warnings.append(
+            f"Site {site.site_id} lies in a '{site_topo}' topological domain; blocked physically "
+            f"inaccessible intracellular kinase(s): {', '.join(topo_blocked[:5])}."
+        )
     if raw_top != grd_top and edges:
         warnings.append(
             f"Context grounding changed top kinase from {raw_top} -> {grd_top} in {cell.cell_type}."
@@ -413,14 +479,16 @@ def ground_site_in_context(
             f"Subcellular compartment mismatch for top candidate(s): {', '.join(mismatches)}."
         )
 
+    topo_suffix = f"|{site_topo}" if site_topo != "unknown" else ""
     digest = hashlib.sha256(
-        f"{site.site_id}|{cell.cell_id}|{half_sat}|{mismatch_penalty}".encode()
+        f"{site.site_id}|{cell.cell_id}|{half_sat}|{mismatch_penalty}{topo_suffix}".encode()
     ).hexdigest()[:10]
     grounding_id = f"grd-{digest}"
 
     params = {
         "grounding_id": grounding_id,
         "site_id": site.site_id,
+        "site_topology": site_topo,
         "cell_id": cell.cell_id,
         "cell_role": cell.role,
         "half_sat": half_sat,
@@ -433,6 +501,7 @@ def ground_site_in_context(
             run.log_result("grounded_top_kinase", grd_top)
             run.log_result("top_kinase_changed", raw_top != grd_top)
             run.log_result("active_kinase_count", active_count)
+            run.log_result("topology_blocked_count", len(topo_blocked))
             run.log_result("grounded_n_eff", grd_neff)
             raw_id = getattr(run, "run_id", None) or getattr(run, "id", None)
             run_id = str(raw_id) if raw_id else None
@@ -442,6 +511,7 @@ def ground_site_in_context(
         site_id=site.site_id,
         substrate_gene=site.substrate_gene,
         pathway=site.pathway,
+        site_topology=site_topo,
         cell_id=cell.cell_id,
         cell_type=cell.cell_type,
         cell_role=cell.role,

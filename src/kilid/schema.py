@@ -33,10 +33,22 @@ class CalibrationVerdict(StrEnum):
     ABSTAIN_NOISE = "ABSTAIN_NOISE"
 
 
+SiteTopology = Literal[
+    "cytoplasmic",
+    "nuclear",
+    "mitochondrial",
+    "extracellular",
+    "transmembrane",
+    "lumenal",
+    "unknown",
+]
+
+
 class KinasePrediction(BaseModel):
     """Single AlphaFold Kinome pairwise kinase -> phosphosite prediction."""
 
     kinase_gene: str = Field(..., min_length=1)
+    raw_kinase_name: str = ""
     kinase_uniprot: str = ""
     kinase_family: str = "unknown"
     probability: float = Field(..., ge=0.0, le=1.0)
@@ -57,6 +69,7 @@ class PhosphoSiteRecord(BaseModel):
     background_median_prob: float = Field(default=0.008, gt=0.0)
     plddt: float | None = Field(default=None, ge=0.0, le=100.0)
     compartments: list[str] = Field(default_factory=list)
+    site_topology: SiteTopology = "unknown"
     pathway: str = "unannotated"
     source: str = "curated_demo"
     candidates: list[KinasePrediction] = Field(default_factory=list)
@@ -170,9 +183,11 @@ class GroundedKinaseEdge(BaseModel):
     expression_factor: float
     compartment_factor: float
     shared_compartments: list[str] = Field(default_factory=list)
+    topology_accessible: bool = True
     feasibility_score: float
     status: Literal[
         "ACTIVE_IN_CONTEXT",
+        "TOPOLOGY_INACCESSIBLE",
         "COMPARTMENT_MISMATCH",
         "KINASE_UNEXPRESSED",
         "SUBSTRATE_UNEXPRESSED",
@@ -188,6 +203,7 @@ class SiteGroundingReport(BaseModel):
     site_id: str
     substrate_gene: str
     pathway: str
+    site_topology: SiteTopology = "unknown"
     cell_id: str
     cell_type: str
     cell_role: Literal["target", "bystander", "control"]
@@ -208,7 +224,7 @@ class SiteGroundingReport(BaseModel):
             f"# kilid Context-Grounded Signalling ({self.grounding_id})",
             "",
             f"- **Timestamp (UTC):** {self.created_utc}",
-            f"- **Phosphosite:** `{self.site_id}` ({self.substrate_gene}, pathway=`{self.pathway}`)",
+            f"- **Phosphosite:** `{self.site_id}` ({self.substrate_gene}, pathway=`{self.pathway}`, topology=`{self.site_topology}`)",
             f"- **Cell Context:** {self.cell_type} (`{self.cell_id}`, role=`{self.cell_role}`)",
             f"- **2D Calibration:** `{self.trust_tier.value}` / **{self.calibration_verdict.value}**",
             f"- **Top Kinase Shift:** `{self.raw_top_kinase}` (AFK raw) -> `{self.grounded_top_kinase}` (grounded; changed={self.top_kinase_changed})",

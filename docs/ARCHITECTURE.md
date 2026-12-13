@@ -13,7 +13,8 @@ kilid/
 ├── docs/
 │   └── ARCHITECTURE.md
 ├── src/kilid/
-│   ├── __init__.py                      # Package version (0.1.0)
+│   ├── __init__.py                      # Package version (0.1.1)
+│   ├── aliases.py                       # HGNC 8/372 AFK legacy alias canonicalization, custom alias maps & topology normalization
 │   ├── schema.py                        # Pydantic contracts for Steps 1–5 (sites, calibration, grounding, bypass, bridge, router)
 │   ├── store.py                         # Embedded SQLite KinomeStore, CSV/TSV/JSONL/Parquet ingestion & 6-site demo human panel
 │   ├── afdb_client.py                   # Optional EMBL-EBI AlphaFold DB metadata client with local JSON cache
@@ -65,10 +66,10 @@ $$
 g(x, d) = \frac{x}{x + \kappa} \cdot (0.5 + 0.5 d), \qquad E(k, s \mid c) = \sqrt{g(x_k, d_k) \cdot g(x_s, d_s)}
 $$
 
-with half-saturation $\kappa = 1.0$. Subcellular compartment gating $L(k, s)$ assigns $0.75 + 0.25 \cdot \lvert C_k \cap C_s \rvert / \min(\lvert C_k \rvert, \lvert C_s \rvert)$ when compartments overlap, a mismatch penalty $0.15$ when annotated compartments are disjoint, and a neutral prior $0.70$ when annotations are absent. Context-grounded feasibility is:
+with half-saturation $\kappa = 1.0$. Subcellular compartment gating $L(k, s)$ assigns $0.75 + 0.25 \cdot \lvert C_k \cap C_s \rvert / \min(\lvert C_k \rvert, \lvert C_s \rvert)$ when compartments overlap, a mismatch penalty $0.15$ when annotated compartments are disjoint, and a neutral prior $0.70$ when annotations are absent. In `v0.1.1`, Step 2 additionally performs bidirectional HGNC legacy-alias canonicalization (`ADRBK1`→`GRK2`, `ADRBK2`→`GRK3`, `PAK7`→`PAK5`, `PRPF4B`→`PRP4K`, `ADCK3`→`COQ8A`, `ADCK4`→`COQ8B`, `GSG2`→`HASPIN`, `ICK`→`CILK1`, plus optional `--alias-map` tables for mouse KinBase shorthand names) before `.h5ad` expression lookup, and enforces a residue-level topological accessibility gate $T(k, s) \in \{0, 1\}$ (`TOPOLOGY_INACCESSIBLE` when an intracellular kinase targets an `extracellular`, `lumenal`, or `transmembrane` residue while sparing bona fide secretory/ectokinases such as `FAM20C` or `PKDCC`). Context-grounded feasibility is:
 
 $$
-F(k, s \mid c) = P_{\text{AFK}}(k, s) \cdot E(k, s \mid c) \cdot L(k, s)
+F(k, s \mid c) = P_{\text{AFK}}(k, s) \cdot E(k, s \mid c) \cdot L(k, s) \cdot T(k, s)
 $$
 
 `compare_paired_contexts()` evaluates every site across paired **Target ($T$)** and **Healthy Bystander ($B$)** clusters using selectivity delta $\Delta F = F_T - F_B$ and ratio $(F_T + 0.01)/(F_B + 0.01)$, classifying edges into `TUMOR_SELECTIVE_DRIVER`, `SHARED_HOUSEKEEPING_RISK`, `BYSTANDER_RESTRICTED`, `INACTIVE_BOTH`, or `ABSTAINED_SITE`.
